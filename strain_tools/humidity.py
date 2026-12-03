@@ -687,13 +687,6 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
                     img[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = rgb[sy0:sy1, sx0:sx1]
         if img is not None:
             ax.imshow(img, extent=(xmm[0], xmm[1], ymm[1], ymm[0]), interpolation="lanczos")
-        if w is not None and w[1].any():
-            xs = (np.arange(W) - W / 2 + 0.5) * um / 1000.0
-            ys = (H - np.arange(H + below) - 0.5) * um / 1000.0
-            # a thin white edge under the line keeps a black outline visible on the dark
-            # background
-            ax.contour(xs, ys, w[1], levels=[0.5], colors=["white"], linewidths=3.0)
-            ax.contour(xs, ys, w[1], levels=[0.5], colors=[c], linewidths=1.5)
         ax.axhline(0, color="white", lw=0.8, ls=":")
         ax.set_xlim(xmm[0], xmm[1])
         ax.set_ylim(ymm[1], ymm[0])
@@ -709,8 +702,8 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
     axes[0, 0].set_ylabel("mm above the mat", fontsize=8.5)
     fig.supxlabel("mm from the bead's middle", fontsize=8.5, y=0.02)
     fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: the bead at every step, "
-                 "same scale.  Outline: black = fresh, orange = after drying, blue = after "
-                 "97 % RH.  Big number = volume change from the photo before",
+                 "same scale.  Big number = volume change from the photo before "
+                 "(black = fresh, orange = after drying, blue = after 97 % RH)",
                  fontsize=9, color=INK)
     fig.tight_layout(rect=(0, 0.03, 1, 0.93), w_pad=0.6)
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
