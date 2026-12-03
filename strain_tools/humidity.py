@@ -648,53 +648,71 @@ def plot_sheet(t, cfgs, outdir):
     fig.tight_layout()
     rl.save_fig(fig, os.path.join(outdir, "outlines.png"))
     plt.close(fig)
-    plot_outlines_row(t, wins, W, H, below, outdir)
+    plot_outlines_row(t, got, wins, W, H, below, outdir)
 
 
-OUTLINE_BLUE = "#1f6fd1"
+def _outline_colour(label):
+    """Black for the fresh bead, orange after drying, blue after swelling (97 %)."""
+    c = colour_for(label)
+    return "#111111" if c == COND["fresh"] else c
 
 
-def plot_outlines_row(t, wins, W, H, below, outdir):
-    """outlines_side_by_side.png: the same outlines as outlines.png, one per slot
-    from left to right in step order, all at the same scale and standing on one
-    mat line, so each can be seen on its own."""
+def plot_outlines_row(t, got, wins, W, H, below, outdir):
+    """outlines_side_by_side.png: every photo next to each other, left to right in
+    step order: the real bead with the outline measured on it, all at the same
+    scale (axes in mm) and lined up on the bead's middle and the mat (y = 0)."""
+    import cv2
     um = 1.0 / SCALE
-    step_mm = W / 1.18 * um / 1000.0 * 1.12        # widest bead + a gap
     n = len(wins)
-    yr = (H * 1.18 + below) * um / 1000.0 + 0.45
-    wide = max(6.0, 1.8 * n)
-    fig, ax = plt.subplots(figsize=(wide, wide * yr / (n * step_mm + 1.3) + 1.0))
-    xs = (np.arange(W) - W / 2) * um / 1000.0
-    ys = (H - np.arange(H + below)) * um / 1000.0
-    top = H * um / 1000.0
-    for k, ((_, r), w) in enumerate(zip(t.iterrows(), wins)):
-        x0 = k * step_mm
+    xmm = (np.array([0, W]) - W / 2) * um / 1000.0
+    ymm = (H - np.array([0, H + below])) * um / 1000.0
+    pw = 2.3
+    ph = pw * (H + below) / W
+    fig, axes = plt.subplots(1, n, figsize=(pw * n + 0.6, ph + 1.25), sharey=True,
+                             squeeze=False)
+    for k, ((_, r), o, w) in enumerate(zip(t.iterrows(), got, wins)):
+        ax = axes[0, k]
+        c = _outline_colour(r["label"])
+        img = None
+        if o is not None:
+            bgr = cv2.imread(r["path"], cv2.IMREAD_COLOR)
+            if bgr is not None:
+                rgb = bgr[:, :, ::-1]
+                img = np.full((H + below, W, 3), 255, np.uint8)
+                xa = o["x0"] + int(round(o["cx"])) - W // 2
+                ya = o["y0"] + int(round(o["mat"])) - H
+                sy0, sx0 = max(0, ya), max(0, xa)
+                sy1, sx1 = min(rgb.shape[0], ya + H + below), min(rgb.shape[1], xa + W)
+                if sy1 > sy0 and sx1 > sx0:
+                    img[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = rgb[sy0:sy1, sx0:sx1]
+        if img is not None:
+            ax.imshow(img, extent=(xmm[0], xmm[1], ymm[1], ymm[0]), interpolation="lanczos")
         if w is not None and w[1].any():
-            ax.contour(xs + x0, ys, w[1], levels=[0.5], colors=[OUTLINE_BLUE],
-                       linewidths=1.6, linestyles="-")
-        # above: volume change from the photo before; below: change from fresh
+            xs = (np.arange(W) - W / 2 + 0.5) * um / 1000.0
+            ys = (H - np.arange(H + below) - 0.5) * um / 1000.0
+            # a thin white edge under the line keeps a black outline visible on the dark
+            # background
+            ax.contour(xs, ys, w[1], levels=[0.5], colors=["white"], linewidths=3.0)
+            ax.contour(xs, ys, w[1], levels=[0.5], colors=[c], linewidths=1.5)
+        ax.axhline(0, color="white", lw=0.8, ls=":")
+        ax.set_xlim(xmm[0], xmm[1])
+        ax.set_ylim(ymm[1], ymm[0])
+        ax.set_aspect("equal")
+        ax.xaxis.set_major_locator(plt.MultipleLocator(1))
+        ax.yaxis.set_major_locator(plt.MultipleLocator(1))
+        ax.tick_params(labelsize=7.5, length=3)
         ch = r.get("vol_change_pct")
-        above = "fresh" if k == 0 or pd.isna(ch) else f"{ch:+.1f} %"
-        ax.text(x0, top * 1.02, above, ha="center", va="bottom", fontsize=9, color=INK,
-                fontweight="bold")
-        ax.text(x0, -below * um / 1000.0 - 0.08, f"{r['vol_strain_pct']:+.1f} %", ha="center",
-                va="top", fontsize=8.5, color=INK2)
-    ax.axhline(0, color=INK2, lw=1)
-    ax.set_aspect("equal")
-    ax.set_xlim(-step_mm / 2, (n - 0.5) * step_mm + 1.3)
-    ax.set_ylim(-below * um / 1000.0 - 0.45, top * 1.18)
-    for s in ("top", "right", "bottom"):
-        ax.spines[s].set_visible(False)
-    ax.set_xticks([])
-    ax.set_ylabel("mm above the mat")
-    # 1 mm scale bar right of the last slot
-    xe = (n - 0.5) * step_mm + 1.2
-    ax.plot([xe - 1.0, xe], [0.5, 0.5], color=INK, lw=2.5)
-    ax.text(xe - 0.5, 0.58, "1 mm", ha="center", va="bottom", fontsize=7.5, color=INK)
-    fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: bead outline at every step, same scale "
-                 "(top: volume change from the photo before; bottom: from fresh)",
-                 fontsize=9.5, color=INK)
-    fig.tight_layout(rect=(0, 0, 1, 0.95))
+        head = "fresh" if k == 0 or pd.isna(ch) else f"{ch:+.1f} %"
+        ax.set_title(head, fontsize=10, fontweight="bold", color=c, pad=12)
+        ax.text(0.5, 1.01, f"from fresh {r['vol_strain_pct']:+.1f} %", transform=ax.transAxes,
+                ha="center", va="bottom", fontsize=7.5, color=INK2)
+    axes[0, 0].set_ylabel("mm above the mat", fontsize=8.5)
+    fig.supxlabel("mm from the bead's middle", fontsize=8.5, y=0.02)
+    fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: the bead at every step, "
+                 "same scale.  Outline: black = fresh, orange = after drying, blue = after "
+                 "97 % RH.  Big number = volume change from the photo before",
+                 fontsize=9, color=INK)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.93), w_pad=0.6)
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
     plt.close(fig)
 
