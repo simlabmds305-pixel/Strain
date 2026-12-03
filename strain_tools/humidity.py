@@ -24,6 +24,7 @@
 #    photo_sheet.png     each photo's crop, aligned on the bead: fresh outline
 #                        cyan dashed, this one red dotted, no fill
 #    outlines.png        every outline on one picture, aligned on the mat
+#    outlines_side_by_side.png  the same outlines next to each other, same scale
 #
 #  Nothing in bead_pipeline / run_local / gui is changed by this file.
 # ============================================================================
@@ -321,7 +322,7 @@ def summary_text(res):
               + ") - each step is measured to its own mat edge."]
     L += ["", "  plots vs step 1:            strain_steps . strain_vs_time",
           "  plots vs the photo before:   change_steps . change_vs_time . step_changes (bars)",
-          "  pictures:                    photo_sheet . outlines",
+          "  pictures:                    photo_sheet . outlines . outlines_side_by_side",
           f"  saved to {res['outdir']}", ""]
     return "\n".join(L)
 
@@ -646,6 +647,50 @@ def plot_sheet(t, cfgs, outdir):
     ax.legend(frameon=False, fontsize=8.5, loc="upper left", bbox_to_anchor=(1.01, 1.0))
     fig.tight_layout()
     rl.save_fig(fig, os.path.join(outdir, "outlines.png"))
+    plt.close(fig)
+    plot_outlines_row(t, wins, W, H, below, outdir)
+
+
+def plot_outlines_row(t, wins, W, H, below, outdir):
+    """outlines_side_by_side.png: the same outlines as outlines.png, one per slot
+    from left to right in step order, all at the same scale and standing on one
+    mat line, so each can be seen on its own."""
+    um = 1.0 / SCALE
+    step_mm = W / 1.18 * um / 1000.0 * 1.12        # widest bead + a gap
+    n = len(wins)
+    yr = (H * 1.18 + below) * um / 1000.0 + 0.45
+    wide = max(6.0, 1.8 * n)
+    fig, ax = plt.subplots(figsize=(wide, wide * yr / (n * step_mm + 1.3) + 1.0))
+    xs = (np.arange(W) - W / 2) * um / 1000.0
+    ys = (H - np.arange(H + below)) * um / 1000.0
+    top = H * um / 1000.0
+    for k, ((_, r), w) in enumerate(zip(t.iterrows(), wins)):
+        x0 = k * step_mm
+        is97 = colour_for(r["label"]) == COND["97"]
+        if w is not None and w[1].any():
+            ax.contour(xs + x0, ys, w[1], levels=[0.5], colors=[colour_for(r["label"])],
+                       linewidths=1.6, linestyles="--" if is97 else "-")
+        ax.text(x0, top * 1.02, f"{int(r['step'])}. {r['label']}", ha="center", va="bottom",
+                fontsize=8.5, color=INK)
+        ax.text(x0, -below * um / 1000.0 - 0.08, f"{r['vol_strain_pct']:+.1f} %", ha="center",
+                va="top", fontsize=8.5, color=colour_for(r["label"]), fontweight="bold")
+    ax.axhline(0, color=INK2, lw=1)
+    ax.set_aspect("equal")
+    ax.set_xlim(-step_mm / 2, (n - 0.5) * step_mm + 1.3)
+    ax.set_ylim(-below * um / 1000.0 - 0.45, top * 1.18)
+    for s in ("top", "right", "bottom"):
+        ax.spines[s].set_visible(False)
+    ax.set_xticks([])
+    ax.set_ylabel("mm above the mat")
+    # 1 mm scale bar right of the last slot
+    xe = (n - 0.5) * step_mm + 1.2
+    ax.plot([xe - 1.0, xe], [0.5, 0.5], color=INK, lw=2.5)
+    ax.text(xe - 0.5, 0.58, "1 mm", ha="center", va="bottom", fontsize=7.5, color=INK)
+    fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: bead outline at every step, same scale "
+                 "(dashed = after 97 % RH; number = volumetric strain vs fresh)",
+                 fontsize=9.5, color=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
     plt.close(fig)
 
 
