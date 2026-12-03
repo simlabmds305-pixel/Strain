@@ -657,6 +657,15 @@ def _outline_colour(label):
     return "#111111" if c == COND["fresh"] else c
 
 
+def _bead_tint(label):
+    """RGB 0-1 to tint the bead with: None (as photographed, white) for fresh,
+    orange after drying, blue after 97 % RH."""
+    c = colour_for(label)
+    if c == COND["fresh"]:
+        return None
+    return matplotlib.colors.to_rgb(c)
+
+
 def plot_outlines_row(t, got, wins, W, H, below, outdir):
     """outlines_side_by_side.png: every photo next to each other, left to right in
     step order: the real bead with the outline measured on it, all at the same
@@ -667,7 +676,7 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
     xmm = (np.array([0, W]) - W / 2) * um / 1000.0
     ymm = (H - np.array([0, H + below])) * um / 1000.0
     pw = 2.3
-    ph = pw * (H + below) / W
+    ph = pw * H / W
     fig, axes = plt.subplots(1, n, figsize=(pw * n + 0.6, ph + 1.25), sharey=True,
                              squeeze=False)
     for k, ((_, r), o, w) in enumerate(zip(t.iterrows(), got, wins)):
@@ -685,11 +694,19 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
                 sy1, sx1 = min(rgb.shape[0], ya + H + below), min(rgb.shape[1], xa + W)
                 if sy1 > sy0 and sx1 > sx0:
                     img[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = rgb[sy0:sy1, sx0:sx1]
+        if img is not None and w is not None and w[1].any():
+            # only the bead: everything outside it (the mat, its glare) goes black,
+            # and the bead keeps its own shading, tinted by what it went through
+            bead = w[1]
+            img[~bead] = 0
+            tint = _bead_tint(r["label"])
+            if tint is not None:
+                lum = img[bead].astype(float).mean(axis=1, keepdims=True) / 255.0
+                img[bead] = np.clip(lum * np.asarray(tint) * 1.25 * 255, 0, 255).astype(np.uint8)
         if img is not None:
             ax.imshow(img, extent=(xmm[0], xmm[1], ymm[1], ymm[0]), interpolation="lanczos")
-        ax.axhline(0, color="white", lw=0.8, ls=":")
         ax.set_xlim(xmm[0], xmm[1])
-        ax.set_ylim(ymm[1], ymm[0])
+        ax.set_ylim(0, ymm[0])
         ax.set_aspect("equal")
         ax.xaxis.set_major_locator(plt.MultipleLocator(1))
         ax.yaxis.set_major_locator(plt.MultipleLocator(1))
@@ -703,7 +720,7 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
     fig.supxlabel("mm from the bead's middle", fontsize=8.5, y=0.02)
     fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: the bead at every step, "
                  "same scale.  Big number = volume change from the photo before "
-                 "(black = fresh, orange = after drying, blue = after 97 % RH)",
+                 "(white = fresh, orange = after drying, blue = after 97 % RH)",
                  fontsize=9, color=INK)
     fig.tight_layout(rect=(0, 0.03, 1, 0.93), w_pad=0.6)
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
