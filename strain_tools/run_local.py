@@ -1275,12 +1275,77 @@ def results_text(res):
 SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_settings.json")
 
 
+def _moved(path, _cache={}):
+    """The same folder on another drive letter, if the data was moved to a new
+    drive (F: -> E:) and the old one is gone; otherwise None."""
+    if not isinstance(path, str) or len(path) < 3 or path[1] != ":" or os.path.exists(path):
+        return None
+    if path not in _cache:
+        found = None
+        for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            cand = letter + path[1:]
+            if letter != path[0].upper() and os.path.isdir(cand):
+                found = cand
+                break
+        _cache[path] = found
+    return _cache[path]
+
+
+def relocate_settings(d):
+    """Remembered crops, baselines, offsets and folders are keyed by the folder's
+    full path.  When the data moves to another drive, re-key each one whose
+    folder now lives under another letter (an entry already saved under the new
+    path wins).  Returns True if anything changed."""
+    changed = False
+
+    def rekey(m):
+        nonlocal changed
+        if not isinstance(m, dict):
+            return m
+        out = {}
+        for k, v in m.items():
+            new = _moved(k)
+            if new and new not in m:
+                out[new] = v
+                changed = True
+            else:
+                out.setdefault(k, v)
+        return out
+
+    def repath(p):
+        nonlocal changed
+        new = _moved(p)
+        if new:
+            changed = True
+            return new
+        return p
+
+    for key in ("rois", "rois_last", "thresh_offsets", "bases"):
+        if key in d:
+            d[key] = rekey(d[key])
+    for key in ("last_dir", "master_out"):
+        if key in d:
+            d[key] = repath(d[key])
+    if isinstance(d.get("master_roots"), list):
+        d["master_roots"] = [repath(r) for r in d["master_roots"]]
+    hum = d.get("humidity")
+    if isinstance(hum, dict):
+        if "sets" in hum:
+            hum["sets"] = rekey(hum["sets"])
+        if "last_dir" in hum:
+            hum["last_dir"] = repath(hum["last_dir"])
+    return changed
+
+
 def load_settings():
     try:
         with open(SETTINGS) as f:
-            return json.load(f)
+            d = json.load(f)
     except Exception:
         return {}
+    if relocate_settings(d):
+        save_settings(d)
+    return d
 
 
 def save_settings(d):
