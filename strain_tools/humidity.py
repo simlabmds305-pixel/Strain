@@ -651,78 +651,87 @@ def plot_sheet(t, cfgs, outdir):
     plot_outlines_row(t, got, wins, W, H, below, outdir)
 
 
-def _outline_colour(label):
-    """Black for the fresh bead, orange after drying, blue after swelling (97 %)."""
-    c = colour_for(label)
-    return "#111111" if c == COND["fresh"] else c
+# soft palette for the bead pictures: (bead fill, text)
+PASTEL = {"fresh": ("#f7f5f0", "#4a4a48"),
+          "dry": ("#f4b183", "#d0703f"),
+          "swell": ("#9dc3e6", "#3f7fbf")}
+PANEL_BG = "#2b2e34"
 
 
-def _bead_tint(label):
-    """RGB 0-1 to tint the bead with: None (as photographed, white) for fresh,
-    orange after drying, blue after 97 % RH."""
+def _pastel(label):
     c = colour_for(label)
     if c == COND["fresh"]:
-        return None
-    return matplotlib.colors.to_rgb(c)
+        return PASTEL["fresh"]
+    return PASTEL["swell"] if c == COND["97"] else PASTEL["dry"]
 
 
 def plot_outlines_row(t, got, wins, W, H, below, outdir):
-    """outlines_side_by_side.png: every photo next to each other, left to right in
-    step order: the real bead with the outline measured on it, all at the same
-    scale (axes in mm) and lined up on the bead's middle and the mat (y = 0)."""
+    """outlines_side_by_side.png: the bead at every step, left to right in step
+    order, cut out of its own photo (exact shape, its own shading), all at the
+    same scale in mm and standing on the mat (y = 0).  Fresh white, after drying
+    peach, after 97 % RH soft blue."""
     import cv2
+    from matplotlib.lines import Line2D
     um = 1.0 / SCALE
     n = len(wins)
     xmm = (np.array([0, W]) - W / 2) * um / 1000.0
     ymm = (H - np.array([0, H + below])) * um / 1000.0
-    pw = 2.3
+    pw = 2.2
     ph = pw * H / W
-    fig, axes = plt.subplots(1, n, figsize=(pw * n + 0.6, ph + 1.25), sharey=True,
-                             squeeze=False)
+    figh = ph + 1.55
+    fig, axes = plt.subplots(1, n, figsize=(pw * n + 0.7, figh), sharey=True,
+                             squeeze=False, facecolor="white")
     for k, ((_, r), o, w) in enumerate(zip(t.iterrows(), got, wins)):
         ax = axes[0, k]
-        c = _outline_colour(r["label"])
-        img = None
-        if o is not None:
-            bgr = cv2.imread(r["path"], cv2.IMREAD_COLOR)
+        fill, txt = _pastel(r["label"])
+        ax.set_facecolor(PANEL_BG)
+        if o is not None and w is not None and w[1].any():
+            bgr = cv2.imread(r["path"], cv2.IMREAD_GRAYSCALE)
             if bgr is not None:
-                rgb = bgr[:, :, ::-1]
-                img = np.full((H + below, W, 3), 255, np.uint8)
+                grey = np.zeros((H + below, W), float)
                 xa = o["x0"] + int(round(o["cx"])) - W // 2
                 ya = o["y0"] + int(round(o["mat"])) - H
                 sy0, sx0 = max(0, ya), max(0, xa)
-                sy1, sx1 = min(rgb.shape[0], ya + H + below), min(rgb.shape[1], xa + W)
+                sy1, sx1 = min(bgr.shape[0], ya + H + below), min(bgr.shape[1], xa + W)
                 if sy1 > sy0 and sx1 > sx0:
-                    img[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = rgb[sy0:sy1, sx0:sx1]
-        if img is not None and w is not None and w[1].any():
-            # only the bead: everything outside it (the mat, its glare) goes black,
-            # and the bead keeps its own shading, tinted by what it went through
-            bead = w[1]
-            img[~bead] = 0
-            tint = _bead_tint(r["label"])
-            if tint is not None:
-                lum = img[bead].astype(float).mean(axis=1, keepdims=True) / 255.0
-                img[bead] = np.clip(lum * np.asarray(tint) * 1.25 * 255, 0, 255).astype(np.uint8)
-        if img is not None:
-            ax.imshow(img, extent=(xmm[0], xmm[1], ymm[1], ymm[0]), interpolation="lanczos")
+                    grey[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = bgr[sy0:sy1, sx0:sx1]
+                bead = w[1]
+                # the bead's own light and shade, gently: 82-100 % of the pastel
+                lv = grey[bead]
+                lo, hi = np.percentile(lv, 5), np.percentile(lv, 97)
+                shade = 0.82 + 0.18 * np.clip((grey - lo) / max(hi - lo, 1.0), 0, 1)
+                rgba = np.zeros((H + below, W, 4))
+                rgba[..., :3] = np.asarray(matplotlib.colors.to_rgb(fill)) * shade[..., None]
+                rgba[..., 3] = bead
+                ax.imshow(rgba, extent=(xmm[0], xmm[1], ymm[1], ymm[0]),
+                          interpolation="antialiased")
         ax.set_xlim(xmm[0], xmm[1])
-        ax.set_ylim(0, ymm[0])
+        ax.set_ylim(0, ymm[0] * 1.04)
         ax.set_aspect("equal")
+        for sp in ax.spines.values():
+            sp.set_visible(False)
         ax.xaxis.set_major_locator(plt.MultipleLocator(1))
         ax.yaxis.set_major_locator(plt.MultipleLocator(1))
-        ax.tick_params(labelsize=7.5, length=3)
+        ax.tick_params(labelsize=7, length=2.5, colors="#8a8a86")
         ch = r.get("vol_change_pct")
         head = "fresh" if k == 0 or pd.isna(ch) else f"{ch:+.1f} %"
-        ax.set_title(head, fontsize=10, fontweight="bold", color=c, pad=12)
-        ax.text(0.5, 1.01, f"from fresh {r['vol_strain_pct']:+.1f} %", transform=ax.transAxes,
-                ha="center", va="bottom", fontsize=7.5, color=INK2)
-    axes[0, 0].set_ylabel("mm above the mat", fontsize=8.5)
-    fig.supxlabel("mm from the bead's middle", fontsize=8.5, y=0.02)
-    fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: the bead at every step, "
-                 "same scale.  Big number = volume change from the photo before "
-                 "(white = fresh, orange = after drying, blue = after 97 % RH)",
-                 fontsize=9, color=INK)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.93), w_pad=0.6)
+        ax.set_title(head, fontsize=11, fontweight="bold", color=txt, pad=14)
+        ax.text(0.5, 1.015, f"vs fresh {r['vol_strain_pct']:+.1f} %", transform=ax.transAxes,
+                ha="center", va="bottom", fontsize=7.5, color="#8a8a86")
+    axes[0, 0].set_ylabel("height above mat (mm)", fontsize=8, color="#5b5a56")
+    fig.supxlabel("distance from bead centre (mm)", fontsize=8, color="#5b5a56", y=0.08 / figh)
+    fig.text(0.01, 1 - 0.1 / figh, f"{set_name(dict(folder=os.path.dirname(outdir)))}", fontsize=11,
+             fontweight="bold", color="#2b2b2a", ha="left", va="top")
+    fig.text(0.01, 1 - 0.36 / figh, "bead at every step, same scale · big number = volume change "
+             "from the photo before", fontsize=8.5, color="#8a8a86", ha="left", va="top")
+    keys = [Line2D([], [], marker="o", ls="", ms=8, mfc=PASTEL[k][0], mec="#bdbab3", mew=0.6,
+                   label=lab) for k, lab in (("fresh", "fresh"), ("dry", "after drying"),
+                                              ("swell", "after 97 % RH"))]
+    fig.legend(handles=keys, loc="upper right", bbox_to_anchor=(0.995, 1 - 0.04 / figh), ncol=3,
+               frameon=False, fontsize=8, handletextpad=0.3, columnspacing=1.2,
+               labelcolor="#5b5a56")
+    fig.subplots_adjust(left=0.45 / (pw * n + 0.7), right=0.995, bottom=0.5 / figh,
+                        top=1 - 1.0 / figh, wspace=0.12)
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
     plt.close(fig)
 
