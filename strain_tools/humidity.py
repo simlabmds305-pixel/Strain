@@ -651,6 +651,9 @@ def plot_sheet(t, cfgs, outdir):
     plot_outlines_row(t, wins, W, H, below, outdir)
 
 
+OUTLINE_BLUE = "#1f6fd1"
+
+
 def plot_outlines_row(t, wins, W, H, below, outdir):
     """outlines_side_by_side.png: the same outlines as outlines.png, one per slot
     from left to right in step order, all at the same scale and standing on one
@@ -666,14 +669,16 @@ def plot_outlines_row(t, wins, W, H, below, outdir):
     top = H * um / 1000.0
     for k, ((_, r), w) in enumerate(zip(t.iterrows(), wins)):
         x0 = k * step_mm
-        is97 = colour_for(r["label"]) == COND["97"]
         if w is not None and w[1].any():
-            ax.contour(xs + x0, ys, w[1], levels=[0.5], colors=[colour_for(r["label"])],
-                       linewidths=1.6, linestyles="--" if is97 else "-")
-        ax.text(x0, top * 1.02, f"{int(r['step'])}. {r['label']}", ha="center", va="bottom",
-                fontsize=8.5, color=INK)
+            ax.contour(xs + x0, ys, w[1], levels=[0.5], colors=[OUTLINE_BLUE],
+                       linewidths=1.6, linestyles="-")
+        # above: volume change from the photo before; below: change from fresh
+        ch = r.get("vol_change_pct")
+        above = "fresh" if k == 0 or pd.isna(ch) else f"{ch:+.1f} %"
+        ax.text(x0, top * 1.02, above, ha="center", va="bottom", fontsize=9, color=INK,
+                fontweight="bold")
         ax.text(x0, -below * um / 1000.0 - 0.08, f"{r['vol_strain_pct']:+.1f} %", ha="center",
-                va="top", fontsize=8.5, color=colour_for(r["label"]), fontweight="bold")
+                va="top", fontsize=8.5, color=INK2)
     ax.axhline(0, color=INK2, lw=1)
     ax.set_aspect("equal")
     ax.set_xlim(-step_mm / 2, (n - 0.5) * step_mm + 1.3)
@@ -687,7 +692,7 @@ def plot_outlines_row(t, wins, W, H, below, outdir):
     ax.plot([xe - 1.0, xe], [0.5, 0.5], color=INK, lw=2.5)
     ax.text(xe - 0.5, 0.58, "1 mm", ha="center", va="bottom", fontsize=7.5, color=INK)
     fig.suptitle(f"{set_name(dict(folder=os.path.dirname(outdir)))}: bead outline at every step, same scale "
-                 "(dashed = after 97 % RH; number = volumetric strain vs fresh)",
+                 "(top: volume change from the photo before; bottom: from fresh)",
                  fontsize=9.5, color=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
