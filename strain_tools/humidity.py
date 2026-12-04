@@ -653,8 +653,8 @@ def plot_sheet(t, cfgs, outdir):
 
 # soft palette for the bead pictures: (bead fill, text)
 PASTEL = {"fresh": ("#f7f5f0", "#4a4a48"),
-          "dry": ("#f4b183", "#d0703f"),
-          "swell": ("#9dc3e6", "#3f7fbf")}
+          "dry": ("#b9d3b0", "#5f8a57"),       # soft sage
+          "swell": ("#c3b5e3", "#7560a8")}     # soft lavender
 PANEL_BG = "#2b2e34"
 
 
@@ -668,8 +668,9 @@ def _pastel(label):
 def plot_outlines_row(t, got, wins, W, H, below, outdir):
     """outlines_side_by_side.png: the bead at every step, left to right in step
     order, cut out of its own photo (exact shape, its own shading), all at the
-    same scale in mm and standing on the mat (y = 0).  Fresh white, after drying
-    peach, after 97 % RH soft blue."""
+    same scale and standing on the mat.  Fresh white, after drying sage, after
+    97 % RH lavender.  Each is labelled with its step and, in brackets, its
+    volume change from the fresh bead; a 1 mm bar gives the scale."""
     import cv2
     from matplotlib.lines import Line2D
     um = 1.0 / SCALE
@@ -678,7 +679,7 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
     ymm = (H - np.array([0, H + below])) * um / 1000.0
     pw = 2.2
     ph = pw * H / W
-    figh = ph + 1.55
+    figh = ph + 1.2
     fig, axes = plt.subplots(1, n, figsize=(pw * n + 0.7, figh), sharey=True,
                              squeeze=False, facecolor="white")
     for k, ((_, r), o, w) in enumerate(zip(t.iterrows(), got, wins)):
@@ -710,28 +711,29 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
         ax.set_aspect("equal")
         for sp in ax.spines.values():
             sp.set_visible(False)
-        ax.xaxis.set_major_locator(plt.MultipleLocator(1))
-        ax.yaxis.set_major_locator(plt.MultipleLocator(1))
-        ax.tick_params(labelsize=7, length=2.5, colors="#8a8a86")
-        ch = r.get("vol_change_pct")
-        head = "fresh" if k == 0 or pd.isna(ch) else f"{ch:+.1f} %"
-        ax.set_title(head, fontsize=11, fontweight="bold", color=txt, pad=14)
-        ax.text(0.5, 1.015, f"vs fresh {r['vol_strain_pct']:+.1f} %", transform=ax.transAxes,
-                ha="center", va="bottom", fontsize=7.5, color="#8a8a86")
-    axes[0, 0].set_ylabel("height above mat (mm)", fontsize=8, color="#5b5a56")
-    fig.supxlabel("distance from bead centre (mm)", fontsize=8, color="#5b5a56", y=0.08 / figh)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        head = (str(r["label"]) if k == 0
+                else f"{r['label']}  ({r['vol_strain_pct']:+.1f} %)".replace("-", "−"))
+        ax.set_title(head, fontsize=9, fontweight="bold", color=txt, pad=6)
+    # 1 mm scale bar under the last panel, at its right end
+    ax = axes[0, -1]
+    xe = xmm[1]
+    yb = -ymm[0] * 0.12
+    ax.plot([xe - 1.0, xe], [yb, yb], color="#5b5a56", lw=2, solid_capstyle="butt",
+            clip_on=False)
+    ax.text(xe - 1.08, yb, "1 mm", color="#5b5a56", fontsize=7.5, ha="right", va="center",
+            clip_on=False)
     fig.text(0.01, 1 - 0.1 / figh, f"{set_name(dict(folder=os.path.dirname(outdir)))}", fontsize=11,
              fontweight="bold", color="#2b2b2a", ha="left", va="top")
-    fig.text(0.01, 1 - 0.36 / figh, "bead at every step, same scale · big number = volume change "
-             "from the photo before", fontsize=8.5, color="#8a8a86", ha="left", va="top")
     keys = [Line2D([], [], marker="o", ls="", ms=8, mfc=PASTEL[k][0], mec="#bdbab3", mew=0.6,
                    label=lab) for k, lab in (("fresh", "fresh"), ("dry", "after drying"),
                                               ("swell", "after 97 % RH"))]
     fig.legend(handles=keys, loc="upper right", bbox_to_anchor=(0.995, 1 - 0.04 / figh), ncol=3,
                frameon=False, fontsize=8, handletextpad=0.3, columnspacing=1.2,
                labelcolor="#5b5a56")
-    fig.subplots_adjust(left=0.45 / (pw * n + 0.7), right=0.995, bottom=0.5 / figh,
-                        top=1 - 1.0 / figh, wspace=0.12)
+    fig.subplots_adjust(left=0.1 / (pw * n + 0.7), right=1 - 0.1 / (pw * n + 0.7),
+                        bottom=0.36 / figh, top=1 - 0.68 / figh, wspace=0.06)
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
     plt.close(fig)
 
