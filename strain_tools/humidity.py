@@ -39,6 +39,7 @@ import sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.lines  # noqa: E402
 import numpy as np
 import pandas as pd
 
@@ -665,58 +666,86 @@ def _pastel(label):
     return PASTEL["swell"] if c == COND["97"] else PASTEL["dry"]
 
 
+def _bead_rgba(r, o, w, W, H, below, fill):
+    """The bead cut out of its own photo: RGBA, pastel fill with the photo's own
+    light and shade (82-100 %), transparent outside the measured bead."""
+    import cv2
+    if o is None or w is None or not w[1].any():
+        return None
+    grey_full = cv2.imread(r["path"], cv2.IMREAD_GRAYSCALE)
+    if grey_full is None:
+        return None
+    grey = np.zeros((H + below, W), float)
+    xa = o["x0"] + int(round(o["cx"])) - W // 2
+    ya = o["y0"] + int(round(o["mat"])) - H
+    sy0, sx0 = max(0, ya), max(0, xa)
+    sy1, sx1 = min(grey_full.shape[0], ya + H + below), min(grey_full.shape[1], xa + W)
+    if sy1 > sy0 and sx1 > sx0:
+        grey[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = grey_full[sy0:sy1, sx0:sx1]
+    bead = w[1]
+    lv = grey[bead]
+    lo, hi = np.percentile(lv, 5), np.percentile(lv, 97)
+    shade = 0.82 + 0.18 * np.clip((grey - lo) / max(hi - lo, 1.0), 0, 1)
+    rgba = np.zeros((H + below, W, 4))
+    rgba[..., :3] = np.asarray(matplotlib.colors.to_rgb(fill)) * shade[..., None]
+    rgba[..., 3] = bead
+    return rgba
+
+
+def _bead_heading(k, r):
+    """'fresh', or the volume change from fresh (and from the photo before)."""
+    if k == 0:
+        return "fresh"
+    return (f"{r['vol_strain_pct']:+.1f} %  ({r['vol_change_pct']:+.1f} %)"
+            .replace("-", "\u2212"))
+
+
+def _bead_panel(ax, img, xmm, ymm):
+    ax.set_facecolor(PANEL_BG)
+    if img is not None:
+        ax.imshow(img, extent=(xmm[0], xmm[1], ymm[1], ymm[0]), interpolation="antialiased")
+    ax.set_xlim(xmm[0], xmm[1])
+    ax.set_ylim(0, ymm[0] * 1.04)
+    ax.set_aspect("equal")
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.set_xticks([])
+    ax.set_yticks([])
+
+
+def _bead_keys(ms):
+    from matplotlib.lines import Line2D
+    return [Line2D([], [], marker="o", ls="", ms=ms, mfc=PASTEL[k][0], mec="#bdbab3", mew=0.6,
+                   label=lab) for k, lab in (("fresh", "fresh"), ("dry", "after drying"),
+                                              ("swell", "after 97 % RH"))]
+
+
 def plot_outlines_row(t, got, wins, W, H, below, outdir):
     """outlines_side_by_side.png: the bead at every step, left to right in step
     order, cut out of its own photo (exact shape, its own shading), all at the
     same scale and standing on the mat.  Fresh white, after drying light blue,
     after 97 % RH pink.  Above each: volume change from the fresh bead and, in
-    brackets, from the photo before; a 1 mm bar gives the scale."""
-    import cv2
-    from matplotlib.lines import Line2D
+    brackets, from the photo before; a 1 mm bar gives the scale.
+    Also beads_paper.png / .pdf: the same, two per row, 8.5 cm wide (one journal
+    column) for a paper."""
     um = 1.0 / SCALE
     n = len(wins)
     xmm = (np.array([0, W]) - W / 2) * um / 1000.0
     ymm = (H - np.array([0, H + below])) * um / 1000.0
+    imgs = [_bead_rgba(r, o, w, W, H, below, _pastel(r["label"])[0])
+            for (_, r), o, w in zip(t.iterrows(), got, wins)]
+    rows = list(t.iterrows())
+
     pw = 2.2
     ph = pw * H / W
     figh = ph + 1.2
     fig, axes = plt.subplots(1, n, figsize=(pw * n + 0.7, figh), sharey=True,
                              squeeze=False, facecolor="white")
-    for k, ((_, r), o, w) in enumerate(zip(t.iterrows(), got, wins)):
+    for k, ((_, r), img) in enumerate(zip(rows, imgs)):
         ax = axes[0, k]
-        fill, txt = _pastel(r["label"])
-        ax.set_facecolor(PANEL_BG)
-        if o is not None and w is not None and w[1].any():
-            bgr = cv2.imread(r["path"], cv2.IMREAD_GRAYSCALE)
-            if bgr is not None:
-                grey = np.zeros((H + below, W), float)
-                xa = o["x0"] + int(round(o["cx"])) - W // 2
-                ya = o["y0"] + int(round(o["mat"])) - H
-                sy0, sx0 = max(0, ya), max(0, xa)
-                sy1, sx1 = min(bgr.shape[0], ya + H + below), min(bgr.shape[1], xa + W)
-                if sy1 > sy0 and sx1 > sx0:
-                    grey[sy0 - ya:sy1 - ya, sx0 - xa:sx1 - xa] = bgr[sy0:sy1, sx0:sx1]
-                bead = w[1]
-                # the bead's own light and shade, gently: 82-100 % of the pastel
-                lv = grey[bead]
-                lo, hi = np.percentile(lv, 5), np.percentile(lv, 97)
-                shade = 0.82 + 0.18 * np.clip((grey - lo) / max(hi - lo, 1.0), 0, 1)
-                rgba = np.zeros((H + below, W, 4))
-                rgba[..., :3] = np.asarray(matplotlib.colors.to_rgb(fill)) * shade[..., None]
-                rgba[..., 3] = bead
-                ax.imshow(rgba, extent=(xmm[0], xmm[1], ymm[1], ymm[0]),
-                          interpolation="antialiased")
-        ax.set_xlim(xmm[0], xmm[1])
-        ax.set_ylim(0, ymm[0] * 1.04)
-        ax.set_aspect("equal")
-        for sp in ax.spines.values():
-            sp.set_visible(False)
-        ax.set_xticks([])
-        ax.set_yticks([])
-        head = ("fresh" if k == 0 else
-                f"{r['vol_strain_pct']:+.1f} %  ({r['vol_change_pct']:+.1f} %)"
-                .replace("-", "−"))
-        ax.set_title(head, fontsize=9, fontweight="bold", color=txt, pad=6)
+        _bead_panel(ax, img, xmm, ymm)
+        ax.set_title(_bead_heading(k, r), fontsize=9, fontweight="bold",
+                     color=_pastel(r["label"])[1], pad=6)
     # 1 mm scale bar under the last panel, at its right end
     ax = axes[0, -1]
     xe = xmm[1]
@@ -725,18 +754,82 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
             clip_on=False)
     ax.text(xe - 1.08, yb, "1 mm", color="#5b5a56", fontsize=7.5, ha="right", va="center",
             clip_on=False)
-    fig.text(0.01, 1 - 0.1 / figh, f"{set_name(dict(folder=os.path.dirname(outdir)))}", fontsize=11,
-             fontweight="bold", color="#2b2b2a", ha="left", va="top")
-    keys = [Line2D([], [], marker="o", ls="", ms=8, mfc=PASTEL[k][0], mec="#bdbab3", mew=0.6,
-                   label=lab) for k, lab in (("fresh", "fresh"), ("dry", "after drying"),
-                                              ("swell", "after 97 % RH"))]
-    fig.legend(handles=keys, loc="upper right", bbox_to_anchor=(0.995, 1 - 0.04 / figh), ncol=3,
-               frameon=False, fontsize=8, handletextpad=0.3, columnspacing=1.2,
-               labelcolor="#5b5a56")
+    fig.text(0.01, 1 - 0.1 / figh, f"{set_name(dict(folder=os.path.dirname(outdir)))}",
+             fontsize=11, fontweight="bold", color="#2b2b2a", ha="left", va="top")
+    fig.legend(handles=_bead_keys(8), loc="upper right",
+               bbox_to_anchor=(0.995, 1 - 0.04 / figh), ncol=3, frameon=False, fontsize=8,
+               handletextpad=0.3, columnspacing=1.2, labelcolor="#5b5a56")
     fig.subplots_adjust(left=0.1 / (pw * n + 0.7), right=1 - 0.1 / (pw * n + 0.7),
                         bottom=0.36 / figh, top=1 - 0.68 / figh, wspace=0.06)
     rl.save_fig(fig, os.path.join(outdir, "outlines_side_by_side.png"))
     plt.close(fig)
+
+    plot_beads_paper(rows, imgs, xmm, ymm, outdir)
+
+
+def plot_beads_paper(rows, imgs, xmm, ymm, outdir, ncol=2, width_cm=8.5):
+    """beads_paper.png (600 dpi) and .pdf: the beads in a grid, ncol per row, at a
+    journal's single-column width.  An empty last cell holds the key and the
+    1 mm bar; otherwise they go underneath."""
+    n = len(rows)
+    nrow = int(np.ceil(n / ncol))
+    spare = nrow * ncol > n
+    wide = width_cm / 2.54
+    gap_w, head_h, gap_h = 0.06, 0.2, 0.06          # inches
+    pw = (wide - 0.1 - gap_w * (ncol - 1)) / ncol
+    ph = pw * (ymm[0] * 1.04) / (xmm[1] - xmm[0])
+    foot = 0.0 if spare else 0.3
+    figh = nrow * (ph + head_h) + (nrow - 1) * gap_h + 0.08 + foot
+    with plt.rc_context({"font.size": 7}):
+        fig = plt.figure(figsize=(wide, figh), facecolor="white")
+        for k in range(nrow * ncol):
+            i, j = divmod(k, ncol)
+            left = 0.05 + j * (pw + gap_w)
+            top = 0.04 + i * (ph + head_h + gap_h) + head_h
+            ax = fig.add_axes([left / wide, 1 - (top + ph) / figh, pw / wide, ph / figh])
+            if k < n:
+                r = rows[k][1]
+                _bead_panel(ax, imgs[k], xmm, ymm)
+                ax.set_title(_bead_heading(k, r), fontsize=7.5, fontweight="bold",
+                             color=_pastel(r["label"])[1], pad=2.5)
+                continue
+            # spare cell: key, then the scale bar drawn at the panels' own scale
+            ax.axis("off")
+            ax.set_xlim(xmm[0], xmm[1])
+            ax.set_ylim(0, ymm[0] * 1.04)
+            ax.set_aspect("equal")
+            ax.legend(handles=_bead_keys(5.5), loc="upper left", frameon=False, fontsize=7,
+                      handletextpad=0.3, labelspacing=0.35, borderaxespad=0.0,
+                      labelcolor="#5b5a56")
+            x0b = xmm[0] + 0.15
+            yb = ymm[0] * 0.12
+            ax.plot([x0b, x0b + 1.0], [yb, yb], color="#3a3a38", lw=1.6,
+                    solid_capstyle="butt")
+            ax.text(x0b + 1.12, yb, "1 mm", fontsize=7, color="#3a3a38", va="center")
+        if not spare:
+            ax_f = fig.add_axes([0.05 / wide, 0.02 / figh, (wide - 0.1) / wide, 0.22 / figh])
+            ax_f.axis("off")
+            ax_f.legend(handles=_bead_keys(5.5), loc="center left", ncol=3, frameon=False,
+                        fontsize=7, handletextpad=0.3, columnspacing=1.0,
+                        labelcolor="#5b5a56")
+            # scale bar at the panels' scale: pw inches = (xmm[1]-xmm[0]) mm
+            mm_in = pw / (xmm[1] - xmm[0])
+            xr = (wide - 0.06) / wide
+            fig.add_artist(matplotlib.lines.Line2D([xr - mm_in / wide, xr],
+                                                   [0.13 / figh] * 2, color="#3a3a38", lw=1.6,
+                                                   solid_capstyle="butt"))
+            fig.text(xr - mm_in / wide - 0.05 / wide, 0.13 / figh, "1 mm", fontsize=7,
+                     color="#3a3a38", ha="right", va="center")
+        for ext, kw in (("png", dict(dpi=600)), ("pdf", {})):
+            path = os.path.join(outdir, f"beads_paper.{ext}")
+            for attempt in range(3):
+                try:
+                    fig.savefig(path, facecolor="white", **kw)
+                    break
+                except OSError:
+                    if attempt == 2:
+                        raise
+        plt.close(fig)
 
 
 def results_lines(res):
