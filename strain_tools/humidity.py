@@ -653,8 +653,8 @@ def plot_sheet(t, cfgs, outdir):
 
 # soft palette for the bead pictures: (bead fill, text)
 PASTEL = {"fresh": ("#f7f5f0", "#4a4a48"),
-          "dry": ("#b9d3b0", "#5f8a57"),       # soft sage
-          "swell": ("#c3b5e3", "#7560a8")}     # soft lavender
+          "dry": ("#bcd8f0", "#4a86b8"),       # light pastel blue
+          "swell": ("#f3bccd", "#c25a7e")}     # pastel pink
 PANEL_BG = "#2b2e34"
 
 
@@ -668,9 +668,9 @@ def _pastel(label):
 def plot_outlines_row(t, got, wins, W, H, below, outdir):
     """outlines_side_by_side.png: the bead at every step, left to right in step
     order, cut out of its own photo (exact shape, its own shading), all at the
-    same scale and standing on the mat.  Fresh white, after drying sage, after
-    97 % RH lavender.  Each is labelled with its step and, in brackets, its
-    volume change from the fresh bead; a 1 mm bar gives the scale."""
+    same scale and standing on the mat.  Fresh white, after drying light blue,
+    after 97 % RH pink.  Above each: volume change from the fresh bead and, in
+    brackets, from the photo before; a 1 mm bar gives the scale."""
     import cv2
     from matplotlib.lines import Line2D
     um = 1.0 / SCALE
@@ -713,8 +713,9 @@ def plot_outlines_row(t, got, wins, W, H, below, outdir):
             sp.set_visible(False)
         ax.set_xticks([])
         ax.set_yticks([])
-        head = (str(r["label"]) if k == 0
-                else f"{r['label']}  ({r['vol_strain_pct']:+.1f} %)".replace("-", "−"))
+        head = ("fresh" if k == 0 else
+                f"{r['vol_strain_pct']:+.1f} %  ({r['vol_change_pct']:+.1f} %)"
+                .replace("-", "−"))
         ax.set_title(head, fontsize=9, fontweight="bold", color=txt, pad=6)
     # 1 mm scale bar under the last panel, at its right end
     ax = axes[0, -1]
